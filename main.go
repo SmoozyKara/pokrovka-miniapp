@@ -81,7 +81,7 @@ func main() {
 	r.Get("/uploads/{file}", admin.poster)
 	r.Post("/api/shows/{slug}/view", showView(db))
 	r.Post("/api/performances/{id}/buy", buyTicket(db, provider))
-	r.Get("/demo-ticket", demoTicket)
+	r.Post("/api/performances/{id}/demo-order", confirmDemoOrder(db))
 	r.Get("/api/health", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")

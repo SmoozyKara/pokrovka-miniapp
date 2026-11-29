@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { fetchTicket, recordShowView, TicketDialog } from './Tickets';
-import { showTelegramBack, showTelegramMain, ticketTap } from './telegram';
+import { DemoCheckout } from './DemoCheckout';
+import { clearTelegramMain, showTelegramBack, ticketTap } from './telegram';
 
 import { buttonText, type TheaterSettings } from './theater';
 import { demoPoster } from './demoPosters';
 import wordmark from './media/pokrovka-wordmark.png';
 
 type Show = { slug: string; title: string; posterUrl: string; age: number; demo: boolean };
-type Card = Show & { nextAt: number; priceFrom: number | null };
+type Card = Show & { director: string; nextAt: number; priceFrom: number | null };
 type Performance = {
   id: number;
   canBuy: boolean;
@@ -140,9 +141,7 @@ function CatalogResults({ month }: { month: string }) {
 
   if (result.kind !== 'ready') return <Feedback kind={result.kind} retry={retry} back="/" />;
   if (result.data.length === 0) return <p className="feedback" role="status">На выбранные даты спектаклей пока нет.</p>;
-  return <>
-    {result.data.some(show => show.demo) && <p className="demo-note">Демо-афиша. Спектакли, даты и цены вымышлены. Изображения иллюстративные.</p>}
-    <ul className="catalog-grid" style={{ '--ticket-price-units': priceUnits } as CSSProperties}>
+  return <ul className="catalog-grid" style={{ '--ticket-price-units': priceUnits } as CSSProperties}>
       {result.data.map(show => {
         return (
           <li key={show.slug}>
@@ -155,7 +154,12 @@ function CatalogResults({ month }: { month: string }) {
                   <span>{weekday.format(show.nextAt * 1000)}, {clock.format(show.nextAt * 1000)}</span>
                   <span className="rating">{show.age}+</span>
                 </div>
-                <h2>{show.title}</h2>
+                <div className="card-heading">
+                  <h2>{show.title}</h2>
+                  <p className="card-director" title={show.director || undefined}>
+                    {show.director ? 'Режиссёр — ' + show.director : 'Режиссёр не указан'}
+                  </p>
+                </div>
                 <Poster show={show} />
               </div>
               <div className="ticket-stub">
@@ -173,19 +177,18 @@ function CatalogResults({ month }: { month: string }) {
           </li>
         );
       })}
-    </ul>
-  </>;
+    </ul>;
 }
 
 function ShowPage({ slug, back, telegram, preview }: { slug: string; back: string; telegram: boolean; preview: boolean }) {
   const { result, retry } = useCatalog<Detail>((preview ? '/api/admin/preview/' : '/api/shows/') + encodeURIComponent(slug));
   const show = result.kind === 'ready' ? result.data : undefined;
   const viewed = useRef(false);
-  const sessions = useRef<HTMLElement>(null);
+  const firstAvailableSession = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState<number | null>(null);
   const [ticketError, setTicketError] = useState('');
-  const [widget, setWidget] = useState<Awaited<ReturnType<typeof fetchTicket>>>();
-  const canBuy = show?.performances.some(item => item.canBuy);
+  const [checkout, setCheckout] = useState<{ widget: Awaited<ReturnType<typeof fetchTicket>>; session: Performance }>();
+  const firstAvailable = show?.performances.find(item => item.canBuy);
 
   useEffect(() => {
     if (!show || preview) return;
@@ -203,20 +206,21 @@ function ShowPage({ slug, back, telegram, preview }: { slug: string; back: strin
   useEffect(() => {
     if (!telegram) return;
     return showTelegramBack(() => {
-      if (widget) setWidget(undefined);
+      if (checkout) setCheckout(undefined);
       else window.location.assign(back);
     });
-  }, [telegram, back, widget]);
+  }, [telegram, back, checkout]);
 
   function goToSessions() {
-    sessions.current?.scrollIntoView();
-    sessions.current?.focus({ preventScroll: true });
+    const target = firstAvailableSession.current;
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > window.innerHeight) {
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+      target.closest('li')?.scrollIntoView({ behavior, block: 'center' });
+    }
+    target.focus({ preventScroll: true });
   }
-
-  useEffect(() => {
-    if (!telegram || !canBuy || widget || preview) return;
-    return showTelegramMain(goToSessions);
-  }, [telegram, canBuy, widget, preview]);
 
   async function buy(item: Performance) {
     if (pending !== null) return;
@@ -224,7 +228,8 @@ function ShowPage({ slug, back, telegram, preview }: { slug: string; back: strin
     setTicketError('');
     ticketTap();
     try {
-      setWidget(await fetchTicket(item.id));
+      const widget = await fetchTicket(item.id);
+      setCheckout({ widget, session: item });
     } catch (error) {
       setTicketError(error instanceof Error && error.name === 'Error'
         ? error.message : 'Не удалось открыть покупку. Попробуйте ещё раз.');
@@ -238,7 +243,6 @@ function ShowPage({ slug, back, telegram, preview }: { slug: string; back: strin
   return <>
     <a className="back-link" href={back}>{preview ? 'К админке' : 'К афише'}</a>
     {preview && <p className="demo-note">Предпросмотр для сотрудника театра</p>}
-    {show.demo && <p className="demo-note">Демо. Спектакль и сеансы вымышлены. Изображение иллюстративное.</p>}
     <article className="show-detail">
       <div className="detail-intro">
         <div className="detail-heading">
@@ -247,12 +251,13 @@ function ShowPage({ slug, back, telegram, preview }: { slug: string; back: strin
           <p className="metadata">{[show.age + '+', show.duration + ' мин', show.stage].filter(Boolean).join(' · ')}</p>
           {show.performances[0] && <>
             <p className="next-performance">Ближайший сеанс · {date.format(show.performances[0].startsAt * 1000)}</p>
-            <button type="button" className="choose-session" onClick={goToSessions}>Выбрать сеанс</button>
+            {firstAvailable && !preview && <button type="button" className="choose-session"
+              aria-controls="show-sessions" onClick={goToSessions}>Выбрать сеанс <span aria-hidden="true">↓</span></button>}
           </>}
         </div>
         <Poster show={show} />
       </div>
-      <section className="sessions" ref={sessions} tabIndex={-1} aria-labelledby="sessions">
+      <section className="sessions" id="show-sessions" aria-labelledby="sessions">
         <h2 id="sessions">Сеансы</h2>
         <p className="metadata">Время московское</p>
         {ticketError && <p role="alert">{ticketError}</p>}
@@ -266,6 +271,7 @@ function ShowPage({ slug, back, telegram, preview }: { slug: string; back: strin
               <strong>{money.format(item.price / 100)}</strong>
               <p className="availability" data-status={item.status}>{statusLabels[item.status]}</p>
               {item.canBuy && <button type="button" disabled={preview || pending !== null}
+                ref={item.id === firstAvailable?.id ? firstAvailableSession : undefined}
                 onClick={() => void buy(item)}>
                 {pending === item.id ? 'Открываем…' : 'Купить билет'}
               </button>}
@@ -280,7 +286,11 @@ function ShowPage({ slug, back, telegram, preview }: { slug: string; back: strin
         {show.cast && <p><strong>В ролях</strong> — {show.cast}</p>}
       </section>}
     </article>
-    {widget && <TicketDialog widget={widget} onClose={() => setWidget(undefined)} />}
+    {checkout && (checkout.widget.demo
+      ? <DemoCheckout seats={checkout.widget.seats} show={show.title} session={checkout.session}
+          dateTime={date.format(checkout.session.startsAt * 1000) + ' · ' + clock.format(checkout.session.startsAt * 1000)}
+          formatMoney={kopecks => money.format(kopecks / 100)} onClose={() => setCheckout(undefined)} />
+      : <TicketDialog widget={checkout.widget} onClose={() => setCheckout(undefined)} />)}
   </>;
 }
 
@@ -299,6 +309,12 @@ export function App({ telegram }: { telegram: boolean }) {
   const [requestedMonth, setRequestedMonth] = useState(params.get('month') ?? '');
   const previewSlug = window.location.pathname.match(/^\/admin\/preview\/([a-z0-9-]+)\/?$/)?.[1];
   const slug = previewSlug ?? window.location.pathname.match(/^\/shows\/([a-z0-9-]+)\/?$/)?.[1];
+  useEffect(() => {
+    if (!telegram) return;
+    clearTelegramMain();
+    window.addEventListener('pageshow', clearTelegramMain);
+    return () => window.removeEventListener('pageshow', clearTelegramMain);
+  }, [telegram]);
   const { result: monthResult, retry: retryMonths } = useCatalog<string[]>(slug ? '' : '/api/show-months');
   const months = monthResult.kind === 'ready' ? monthResult.data : [];
   const month = slug || monthResult.kind !== 'ready' || months.includes(requestedMonth) ? requestedMonth : '';

@@ -1,36 +1,53 @@
 import { useEffect, useRef } from 'react';
 import { openTicketLink } from './telegram';
 
-type Widget = { frameUrl?: string; html?: string; fallback: string; demo: boolean };
+export type Seat = { id: number; row: number; number: number; available: boolean };
+type ExternalWidget = { frameUrl?: string; html?: string; fallback: string; demo: false };
+type Widget = ExternalWidget | { demo: true; seats: Seat[] };
 
 export function recordShowView(slug: string) {
   void viewerPost('/api/shows/' + encodeURIComponent(slug) + '/view').catch(() => {});
 }
 
-function viewerPost(path: string, signal?: AbortSignal) {
+function viewerPost(path: string, signal?: AbortSignal, payload?: object) {
   return fetch(path, {
     method: 'POST',
-    headers: { 'X-Pokrovka-Action': '1' },
+    headers: payload ? { 'X-Pokrovka-Action': '1', 'Content-Type': 'application/json' } : { 'X-Pokrovka-Action': '1' },
+    body: payload && JSON.stringify(payload),
     credentials: 'omit',
     keepalive: !signal,
     signal,
   });
 }
 
-export async function fetchTicket(id: number): Promise<Widget> {
+async function ticketRequest<T>(path: string, error: string, conflict: string, payload?: object): Promise<T> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await viewerPost('/api/performances/' + id + '/buy', controller.signal);
-    if (response.status === 409 || response.status === 404) throw new Error('Покупка на этот сеанс сейчас недоступна.');
-    if (!response.ok) throw new Error('Не удалось открыть покупку. Попробуйте ещё раз.');
+    const response = await viewerPost(path, controller.signal, payload);
+    if (response.status === 409 || response.status === 404) throw new Error(conflict);
+    if (!response.ok) throw new Error(error);
     return await response.json();
+  } catch (cause) {
+    if (cause instanceof TypeError || controller.signal.aborted) throw new Error(error);
+    throw cause;
   } finally {
     window.clearTimeout(timeout);
   }
 }
 
-export function TicketDialog({ widget, onClose }: { widget: Widget; onClose: () => void }) {
+export function fetchTicket(id: number) {
+  return ticketRequest<Widget>('/api/performances/' + id + '/buy',
+    'Не удалось открыть покупку. Попробуйте ещё раз.', 'Покупка на этот сеанс сейчас недоступна.');
+}
+
+export function confirmDemoOrder(id: number, payload: { seatIds: number[]; price: number; startsAt: number }) {
+  return ticketRequest<{ total: number }>('/api/performances/' + id + '/demo-order',
+    'Не удалось подтвердить заказ. Попробуйте ещё раз.',
+    'Условия сеанса изменились. Обновите страницу и выберите места заново.', payload);
+}
+
+export function TicketDialog({ widget, onClose }: { widget: ExternalWidget; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const hasFrame = Boolean(widget.frameUrl || widget.html);
   useEffect(() => {
@@ -39,7 +56,7 @@ export function TicketDialog({ widget, onClose }: { widget: Widget; onClose: () 
 
   return <dialog className="ticket-dialog" ref={dialog} onClose={onClose} aria-labelledby="ticket-title">
     <div className="ticket-heading">
-      <h2 id="ticket-title">{widget.demo ? 'Демо покупки' : 'Покупка билета'}</h2>
+      <h2 id="ticket-title">Покупка билета</h2>
       <button type="button" onClick={() => dialog.current?.close()}>Закрыть</button>
     </div>
     <p className="metadata">
@@ -53,8 +70,8 @@ export function TicketDialog({ widget, onClose }: { widget: Widget; onClose: () 
         event.preventDefault();
         openTicketLink(widget.fallback);
       }}>Открыть в браузере</a>
-    {hasFrame && <iframe title={widget.demo ? 'Демо билетной системы' : 'Виджет билетной системы'}
-      sandbox={widget.demo ? '' : 'allow-scripts allow-forms'} referrerPolicy="no-referrer"
+    {hasFrame && <iframe title="Виджет билетной системы"
+      sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"
       src={widget.frameUrl} srcDoc={widget.html} />}
   </dialog>;
 }

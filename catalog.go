@@ -14,6 +14,7 @@ import (
 type showCard struct {
 	Slug      string `json:"slug"`
 	Title     string `json:"title"`
+	Director  string `json:"director"`
 	PosterURL string `json:"posterUrl"`
 	Age       int    `json:"age"`
 	Demo      bool   `json:"demo"`
@@ -103,7 +104,7 @@ func listShows(db *sql.DB) http.HandlerFunc {
 			start = max(start, date.Unix())
 			end = date.AddDate(0, 1, 0).Unix()
 		}
-		rows, err := db.QueryContext(r.Context(), `SELECT s.slug, s.title, s.poster_url, s.age, s.is_demo,
+		rows, err := db.QueryContext(r.Context(), `SELECT s.slug, s.title, s.director, s.poster_url, s.age, s.is_demo,
 			MIN(p.starts_at), MIN(CASE WHEN p.status != 'sold_out' THEN p.price_kopecks END)
 			FROM shows s JOIN performances p ON p.show_id = s.id
 			WHERE s.is_hidden = 0 AND p.starts_at >= ? AND p.starts_at < ?
@@ -116,7 +117,7 @@ func listShows(db *sql.DB) http.HandlerFunc {
 		shows := make([]showCard, 0)
 		for rows.Next() {
 			var s showCard
-			if err := rows.Scan(&s.Slug, &s.Title, &s.PosterURL, &s.Age, &s.Demo, &s.NextAt, &s.PriceFrom); err != nil {
+			if err := rows.Scan(&s.Slug, &s.Title, &s.Director, &s.PosterURL, &s.Age, &s.Demo, &s.NextAt, &s.PriceFrom); err != nil {
 				catalogFailure(w, err)
 				return
 			}

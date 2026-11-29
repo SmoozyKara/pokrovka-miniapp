@@ -19,10 +19,11 @@ type ticketConfig struct {
 }
 
 type ticketWidget struct {
-	FrameURL string `json:"frameUrl,omitempty"`
-	HTML     string `json:"html,omitempty"`
-	Fallback string `json:"fallback"`
-	Demo     bool   `json:"demo"`
+	FrameURL string     `json:"frameUrl,omitempty"`
+	HTML     string     `json:"html,omitempty"`
+	Fallback string     `json:"fallback,omitempty"`
+	Demo     bool       `json:"demo"`
+	Seats    []demoSeat `json:"seats,omitempty"`
 }
 
 type TicketProvider interface {
@@ -80,7 +81,7 @@ func (p embedTicketProvider) allowed(raw string) bool {
 
 func (p embedTicketProvider) Resolve(config ticketConfig) (ticketWidget, bool) {
 	if config.Demo {
-		return ticketWidget{FrameURL: "/demo-ticket", Fallback: "/demo-ticket", Demo: true}, true
+		return ticketWidget{Demo: true}, true
 	}
 	embed := strings.TrimSpace(config.Embed)
 	fallback := strings.TrimSpace(config.URL)
@@ -186,16 +187,9 @@ func buyTicket(db *sql.DB, provider TicketProvider) http.HandlerFunc {
 			catalogFailure(w, err)
 			return
 		}
+		if widget.Demo {
+			widget.Seats = demoSeats(status)
+		}
 		catalogJSON(w, http.StatusOK, widget)
 	}
-}
-
-func demoTicket(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
-	_, _ = fmt.Fprint(w, `<!doctype html><html lang="ru"><meta charset="utf-8">
-		<meta name="viewport" content="width=device-width,initial-scale=1">
-		<title>Демо билетной системы</title><style>
-		body{font:1rem/1.5 system-ui,sans-serif;margin:1rem;color:#222;background:#fbf6f0}
-		</style><h1>Демо билетной системы</h1><p>Виджет открыт. Билеты здесь не продаются.</p></html>`)
 }

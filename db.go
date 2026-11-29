@@ -79,5 +79,8 @@ func migrate(ctx context.Context, db *sql.DB, demo bool) error {
 			return err
 		}
 	}
+	if err := backfillDemoDirectors(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

@@ -62,14 +62,9 @@ export function showTelegramBack(onBack: () => void) {
   };
 }
 
-export function showTelegramMain(onClick: () => void) {
+export function clearTelegramMain() {
   if (!mainButton.mount.isAvailable()) return;
   mainButton.mount();
-  mainButton.setParams({ text: 'Выбрать сеанс', isVisible: true, isEnabled: true });
-  const off = mainButton.onClick(onClick);
-  return () => {
-    off();
-    mainButton.setParams({ isVisible: false });
-    mainButton.unmount();
-  };
+  mainButton.setParams({ isVisible: false });
+  mainButton.unmount();
 }
