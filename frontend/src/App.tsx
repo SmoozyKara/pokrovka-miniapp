@@ -146,12 +146,15 @@ function CatalogResults({ month }: { month: string }) {
         return (
           <li key={show.slug}>
             <a className="show-card" href={'/shows/' + encodeURIComponent(show.slug) + query}>
+              <div className="ticket-art" aria-hidden="true"><Poster show={show} /></div>
               <div className="ticket-main">
                 <div className="card-facts">
-                  <time dateTime={new Date(show.nextAt * 1000).toISOString()} aria-label={date.format(show.nextAt * 1000)}>
-                    {shortDate.format(show.nextAt * 1000).replace('.', '/')}
-                  </time>
-                  <span>{weekday.format(show.nextAt * 1000)}, {clock.format(show.nextAt * 1000)}</span>
+                  <div className="card-timing">
+                    <time dateTime={new Date(show.nextAt * 1000).toISOString()} aria-label={date.format(show.nextAt * 1000)}>
+                      {shortDate.format(show.nextAt * 1000).replace('.', '/')}
+                    </time>
+                    <span>{weekday.format(show.nextAt * 1000)}, {clock.format(show.nextAt * 1000)}</span>
+                  </div>
                   <span className="rating">{show.age}+</span>
                 </div>
                 <div className="card-heading">
@@ -160,7 +163,6 @@ function CatalogResults({ month }: { month: string }) {
                     {show.director ? 'Режиссёр — ' + show.director : 'Режиссёр не указан'}
                   </p>
                 </div>
-                <Poster show={show} />
               </div>
               <div className="ticket-stub">
                 <span className="action-label">
